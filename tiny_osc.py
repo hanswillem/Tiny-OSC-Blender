@@ -187,38 +187,33 @@ def _apply_timer():
         _mapping_values[addr] = _snapshot_rx[addr]
     did_apply_any = False
     for item in mappings:
-        if not _mapping_is_ready(item):
+        if not item.enabled:
             continue
-        # Skip disabled mappings
-        try:
-            if hasattr(item, "enabled") and not item.enabled:
-                continue
-        except Exception:
-            pass
         addr = _mapping_address(item)
         # Only apply if we have a fresh value for this address in this tick
         val = _snapshot_rx.get(addr)
         if val is None:
             continue
-        try:
-            _apply_mapping_value(item, float(val))
-            did_apply_any = True
-        except Exception as e:
-            print(f"[OSC] Failed to set datapath '{item.datapath}': {e}")
-            continue
+        for target in _mapping_targets(item):
+            try:
+                _apply_mapping_value(target, float(val))
+                did_apply_any = True
+            except Exception as e:
+                print(f"[OSC] Failed to set datapath '{target.datapath}': {e}")
+                continue
 
-        # Optional keyframe recording on each frame while playing
-        if getattr(wm, "oscrec_record_keys", False):
-            playing = getattr(bpy.context.screen, "is_animation_playing", False)
-            if playing:
-                frame = bpy.context.scene.frame_current
-                key = f"{item.datapath}"
-                if _last_keyed_frame.get(key) != frame:
-                    try:
-                        _insert_keyframe_for_absolute(item.datapath, frame)
-                        _last_keyed_frame[key] = frame
-                    except Exception as e:
-                        print(f"[OSC] Keyframe failed for '{item.datapath}': {e}")
+            # Optional keyframe recording on each frame while playing
+            if getattr(wm, "oscrec_record_keys", False):
+                playing = getattr(bpy.context.screen, "is_animation_playing", False)
+                if playing:
+                    frame = bpy.context.scene.frame_current
+                    key = f"{target.datapath}"
+                    if _last_keyed_frame.get(key) != frame:
+                        try:
+                            _insert_keyframe_for_absolute(target.datapath, frame)
+                            _last_keyed_frame[key] = frame
+                        except Exception as e:
+                            print(f"[OSC] Keyframe failed for '{target.datapath}': {e}")
 
     # If playback stopped, auto-disable Record Keyframes so UI and mute state stay consistent
     try:
@@ -261,15 +256,14 @@ def _connection_status(running):
     return "Idle"
 
 
-def _mapping_is_ready(item) -> bool:
-    address = getattr(item, "address", "").strip()
-    datapath = getattr(item, "datapath", "").strip()
-    return (
-        bool(address)
-        and bool(datapath)
-        and address != DEFAULT_OSC_ADDRESS
-        and datapath != DEFAULT_DATAPATH
-    )
+def _mapping_targets(item):
+    address = item.address.strip()
+    if not address or address == DEFAULT_OSC_ADDRESS:
+        return
+    for target in (item, *item.extra_targets):
+        path = target.datapath.strip()
+        if path and path != DEFAULT_DATAPATH:
+            yield target
 
 
 def _split_expr_index(expr: str):
@@ -573,9 +567,8 @@ def _set_fcurve_mute_for_absolute(abs_expr: str, mute: bool):
 def _apply_mute_state_all(scn, mute: bool):
     try:
         for item in getattr(scn, "oscrec_mappings", []):
-            if not _mapping_is_ready(item):
-                continue
-            _set_fcurve_mute_for_absolute(item.datapath, mute)
+            for target in _mapping_targets(item):
+                _set_fcurve_mute_for_absolute(target.datapath, mute)
     except Exception:
         pass
 
@@ -783,12 +776,20 @@ class OSCREC_PT_panel(bpy.types.Panel):
                 group.separator()
                 sub = group.column(align=True)
                 sub.prop(item, "address_display", text="")
-                path_row = sub.row(align=True)
-                path_row.prop(item, "datapath", text="")
-                picker = path_row.operator(
-                    "oscrec.pick_datapath", text="", icon="EYEDROPPER"
-                )
-                picker.index = i
+                for target_index, target in enumerate((item, *item.extra_targets), start=-1):
+                    path_row = sub.row(align=True)
+                    path_row.prop(target, "datapath", text="")
+                    if target_index == -1:
+                        path_row.operator("oscrec.target_add", text="", icon="ADD").index = i
+                    else:
+                        remove = path_row.operator("oscrec.target_remove", text="", icon="X")
+                        remove.index = i
+                        remove.target_index = target_index
+                    picker = path_row.operator(
+                        "oscrec.pick_datapath", text="", icon="EYEDROPPER"
+                    )
+                    picker.index = i
+                    picker.target_index = target_index
             # Add spacing after each mapping box for visual separation
             col.separator()
         col.label(text="Record:")
@@ -799,6 +800,14 @@ class OSCREC_PT_panel(bpy.types.Panel):
 
 
 # --- Registration ---
+class OSCREC_PG_Target(bpy.types.PropertyGroup):
+    datapath: bpy.props.StringProperty(
+        name="Blender Full Data Path",
+        description="The full data path to map to",
+        default=DEFAULT_DATAPATH,
+    )
+
+
 class OSCREC_PG_Mapping(bpy.types.PropertyGroup):
     name: bpy.props.StringProperty(
         name="Name",
@@ -842,7 +851,7 @@ class OSCREC_PG_Mapping(bpy.types.PropertyGroup):
         description="The full data path to map to.",
         default=DEFAULT_DATAPATH,
     )
-    # Cast mode removed; conversion is auto-inferred from target RNA/property.
+    extra_targets: bpy.props.CollectionProperty(type=OSCREC_PG_Target)
 
 
 class OSCREC_OT_pick_datapath(bpy.types.Operator):
@@ -853,10 +862,15 @@ class OSCREC_OT_pick_datapath(bpy.types.Operator):
 
     index: bpy.props.IntProperty(default=-1)
 
+    target_index: bpy.props.IntProperty(default=-1)
+
     def invoke(self, context, event):
         if not 0 <= self.index < len(context.scene.oscrec_mappings):
             return {"CANCELLED"}
-        self._mapping = context.scene.oscrec_mappings[self.index]
+        item = context.scene.oscrec_mappings[self.index]
+        if not -1 <= self.target_index < len(item.extra_targets):
+            return {"CANCELLED"}
+        self._target = item if self.target_index == -1 else item.extra_targets[self.target_index]
         self._window = context.window
         self._workspace = context.workspace
         self._window.cursor_modal_set("EYEDROPPER")
@@ -896,7 +910,7 @@ class OSCREC_OT_pick_datapath(bpy.types.Operator):
                         if not isinstance(value, (float, int, bool)):
                             self.report({"WARNING"}, "Pick a single numeric value, such as Location X")
                             return {"RUNNING_MODAL"}
-                        self._mapping.datapath = path
+                        self._target.datapath = path
                     except (RuntimeError, ValueError, TypeError, ReferenceError, AttributeError, KeyError, IndexError) as exc:
                         self.report({"WARNING"}, f"Cannot pick this property: {exc}")
                         return {"RUNNING_MODAL"}
@@ -950,7 +964,47 @@ class OSCREC_OT_mapping_remove(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class OSCREC_OT_target_add(bpy.types.Operator):
+    bl_idname = "oscrec.target_add"
+    bl_label = "Add Data Path"
+    bl_description = "Add another Blender property for this OSC address"
+    bl_options = {"INTERNAL", "UNDO"}
+
+    index: bpy.props.IntProperty(default=-1)
+
+    def execute(self, context):
+        mappings = context.scene.oscrec_mappings
+        if not 0 <= self.index < len(mappings):
+            return {"CANCELLED"}
+        mappings[self.index].extra_targets.add()
+        return {"FINISHED"}
+
+
+class OSCREC_OT_target_remove(bpy.types.Operator):
+    bl_idname = "oscrec.target_remove"
+    bl_label = "Remove Data Path"
+    bl_options = {"INTERNAL", "UNDO"}
+
+    index: bpy.props.IntProperty(default=-1)
+    target_index: bpy.props.IntProperty(default=-1)
+
+    def execute(self, context):
+        mappings = context.scene.oscrec_mappings
+        if not 0 <= self.index < len(mappings):
+            return {"CANCELLED"}
+        targets = mappings[self.index].extra_targets
+        if not 0 <= self.target_index < len(targets):
+            return {"CANCELLED"}
+        if context.window_manager.oscrec_record_keys:
+            _set_fcurve_mute_for_absolute(targets[self.target_index].datapath, False)
+        targets.remove(self.target_index)
+        return {"FINISHED"}
+
+
 classes = (
+    OSCREC_PG_Target,
+    OSCREC_OT_target_add,
+    OSCREC_OT_target_remove,
     OSCREC_PG_Mapping,
     OSCREC_OT_pick_datapath,
     OSCREC_OT_mapping_add,
