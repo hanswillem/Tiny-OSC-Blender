@@ -17,6 +17,9 @@ The **OSC input** heading shows whether the listener is off, waiting for OSC, re
 - Click the eyedropper next to **Blender Full Data Path**, then click a numeric property in Blender to capture its path. Pick an individual component for vector properties, such as Location X. Press **Esc** or right-click to cancel.
 - Alternatively, right-click a property, choose **Copy Full Data Path**, and paste it into the field.
 
+- Click **+** at the end of the first data path row to add another target for the same OSC address. Click **×** on an extra row to remove it. To drive multiple vector components, give each component its own path.
+- Set **Scale** and **Offset** beneath each data path. Tiny OSC applies `input × scale + offset` to that target. Scale defaults to `1` and Offset to `0`. Use a negative scale to invert the signal.
+
 You can target most Blender properties. Just try it.
 
 ## Baking Keyframes
