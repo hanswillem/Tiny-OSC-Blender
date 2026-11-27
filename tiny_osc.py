@@ -196,7 +196,7 @@ def _apply_timer():
             continue
         for target in _mapping_targets(item):
             try:
-                _apply_mapping_value(target, float(val))
+                _apply_mapping_value(target, val * target.scale + target.offset)
                 did_apply_any = True
             except Exception as e:
                 print(f"[OSC] Failed to set datapath '{target.datapath}': {e}")
@@ -773,23 +773,32 @@ class OSCREC_PT_panel(bpy.types.Panel):
             op.index = i
             # Fields underneath (only visible when expanded)
             if getattr(item, "expanded", True):
-                group.separator()
-                sub = group.column(align=True)
+                group.separator(factor=0.5)
+                body = group.row(align=True)
+                indent = body.column(align=True)
+                indent.ui_units_x = 1.0
+                indent.label(text="")
+                sub = body.column(align=True)
                 sub.prop(item, "address_display", text="")
                 for target_index, target in enumerate((item, *item.extra_targets), start=-1):
+                    if target_index >= 0:
+                        sub.separator(factor=0.5)
                     path_row = sub.row(align=True)
                     path_row.prop(target, "datapath", text="")
+                    picker = path_row.operator(
+                        "oscrec.pick_datapath", text="", icon="EYEDROPPER"
+                    )
+                    picker.index = i
+                    picker.target_index = target_index
                     if target_index == -1:
                         path_row.operator("oscrec.target_add", text="", icon="ADD").index = i
                     else:
                         remove = path_row.operator("oscrec.target_remove", text="", icon="X")
                         remove.index = i
                         remove.target_index = target_index
-                    picker = path_row.operator(
-                        "oscrec.pick_datapath", text="", icon="EYEDROPPER"
-                    )
-                    picker.index = i
-                    picker.target_index = target_index
+                    transform_row = sub.row(align=True)
+                    transform_row.prop(target, "scale", text="Scale")
+                    transform_row.prop(target, "offset", text="Offset")
             # Add spacing after each mapping box for visual separation
             col.separator()
         col.label(text="Record:")
@@ -801,6 +810,18 @@ class OSCREC_PT_panel(bpy.types.Panel):
 
 # --- Registration ---
 class OSCREC_PG_Target(bpy.types.PropertyGroup):
+    scale: bpy.props.FloatProperty(
+        name="Scale",
+        description="Multiply the incoming OSC value by this amount",
+        default=1.0,
+        precision=3,
+    )
+    offset: bpy.props.FloatProperty(
+        name="Offset",
+        description="Add this amount after scaling the incoming OSC value",
+        default=0.0,
+        precision=3,
+    )
     datapath: bpy.props.StringProperty(
         name="Blender Full Data Path",
         description="The full data path to map to",
@@ -846,6 +867,18 @@ class OSCREC_PG_Mapping(bpy.types.PropertyGroup):
         options={"SKIP_SAVE"},
     )
 
+    scale: bpy.props.FloatProperty(
+        name="Scale",
+        description="Multiply the incoming OSC value by this amount",
+        default=1.0,
+        precision=3,
+    )
+    offset: bpy.props.FloatProperty(
+        name="Offset",
+        description="Add this amount after scaling the incoming OSC value",
+        default=0.0,
+        precision=3,
+    )
     datapath: bpy.props.StringProperty(
         name="Blender Full Data Path",
         description="The full data path to map to.",
