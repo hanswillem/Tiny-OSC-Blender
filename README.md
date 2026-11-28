@@ -18,7 +18,7 @@ The **OSC input** heading shows whether the listener is off, waiting for OSC, re
 - Alternatively, right-click a property, choose **Copy Full Data Path**, and paste it into the field.
 
 - Click **+** at the end of the first data path row to add another target for the same OSC address. Click **×** on an extra row to remove it. To drive multiple vector components, give each component its own path.
-- Set **Scale** and **Offset** beneath each data path. Tiny OSC applies `input × scale + offset` to that target. Scale defaults to `1` and Offset to `0`. Use a negative scale to invert the signal.
+- Click the arrow to the left of a data path to show or hide its **Scale** and **Offset** controls. They start collapsed, and their values still apply when hidden. Tiny OSC applies `input × scale + offset` to that target. Scale defaults to `1` and Offset to `0`. Use a negative scale to invert the signal.
 
 You can target most Blender properties. Just try it.
 

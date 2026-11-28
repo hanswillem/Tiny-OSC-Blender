@@ -717,6 +717,13 @@ def _port_update(self, context):
 
 
 # --- UI Panel ---
+def _mapping_detail_row(layout):
+    row = layout.row(align=True)
+    gutter = row.column(align=True)
+    gutter.ui_units_x = 1.0
+    return gutter, row.row(align=True)
+
+
 class OSCREC_PT_panel(bpy.types.Panel):
     bl_label = "Tiny OSC"
     bl_space_type = "VIEW_3D"
@@ -774,16 +781,20 @@ class OSCREC_PT_panel(bpy.types.Panel):
             # Fields underneath (only visible when expanded)
             if getattr(item, "expanded", True):
                 group.separator(factor=0.5)
-                body = group.row(align=True)
-                indent = body.column(align=True)
-                indent.ui_units_x = 1.0
-                indent.label(text="")
-                sub = body.column(align=True)
-                sub.prop(item, "address_display", text="")
+                block_gutter, block_row = _mapping_detail_row(group)
+                block_gutter.label(text="")
+                details = block_row.column(align=True)
+                address_gutter, address_row = _mapping_detail_row(details)
+                address_gutter.label(text="")
+                address_row.prop(item, "address_display", text="")
                 for target_index, target in enumerate((item, *item.extra_targets), start=-1):
                     if target_index >= 0:
-                        sub.separator(factor=0.5)
-                    path_row = sub.row(align=True)
+                        details.separator(factor=0.5)
+                    gutter, path_row = _mapping_detail_row(details)
+                    gutter.prop(
+                        target, "show_transform", text="", emboss=False,
+                        icon="DOWNARROW_HLT" if target.show_transform else "RIGHTARROW",
+                    )
                     path_row.prop(target, "datapath", text="")
                     picker = path_row.operator(
                         "oscrec.pick_datapath", text="", icon="EYEDROPPER"
@@ -796,9 +807,11 @@ class OSCREC_PT_panel(bpy.types.Panel):
                         remove = path_row.operator("oscrec.target_remove", text="", icon="X")
                         remove.index = i
                         remove.target_index = target_index
-                    transform_row = sub.row(align=True)
-                    transform_row.prop(target, "scale", text="Scale")
-                    transform_row.prop(target, "offset", text="Offset")
+                    if target.show_transform:
+                        gutter, transform_row = _mapping_detail_row(details)
+                        gutter.label(text="")
+                        transform_row.prop(target, "scale", text="Scale")
+                        transform_row.prop(target, "offset", text="Offset")
             # Add spacing after each mapping box for visual separation
             col.separator()
         col.label(text="Record:")
@@ -810,6 +823,11 @@ class OSCREC_PT_panel(bpy.types.Panel):
 
 # --- Registration ---
 class OSCREC_PG_Target(bpy.types.PropertyGroup):
+    show_transform: bpy.props.BoolProperty(
+        name="Show Scale and Offset",
+        description="Show or hide the scale and offset controls for this data path",
+        default=False,
+    )
     scale: bpy.props.FloatProperty(
         name="Scale",
         description="Multiply the incoming OSC value by this amount",
@@ -867,6 +885,11 @@ class OSCREC_PG_Mapping(bpy.types.PropertyGroup):
         options={"SKIP_SAVE"},
     )
 
+    show_transform: bpy.props.BoolProperty(
+        name="Show Scale and Offset",
+        description="Show or hide the scale and offset controls for this data path",
+        default=False,
+    )
     scale: bpy.props.FloatProperty(
         name="Scale",
         description="Multiply the incoming OSC value by this amount",
