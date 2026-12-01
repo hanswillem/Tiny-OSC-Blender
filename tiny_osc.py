@@ -788,8 +788,6 @@ class OSCREC_PT_panel(bpy.types.Panel):
                 address_gutter.label(text="")
                 address_row.prop(item, "address_display", text="")
                 for target_index, target in enumerate((item, *item.extra_targets), start=-1):
-                    if target_index >= 0:
-                        details.separator(factor=0.5)
                     gutter, path_row = _mapping_detail_row(details)
                     gutter.prop(
                         target, "show_transform", text="", emboss=False,
